@@ -157,6 +157,16 @@ const storage = {
 // Signature: HMAC-SHA256(message = payload_b64url, key = APP_LICENSE_SECRET)
 // NOTE: This is intentionally "good enough" for offline licensing. A determined person can bypass.
 
+// v2 Short Keys (optional; supported alongside v1 long keys)
+// Format displayed to user: XXXX-XXXX-XXXX-XXXX (16 chars total; hyphens optional)
+// Internal layout (16 chars, no hyphens):
+//   [0]   version: '2'
+//   [1]   plan: M / A / L / T
+//   [2..7] expiryDaysBase36 (6 chars). For lifetime, we still allow any value but treat plan 'L' as non-expiring.
+//   [8..11] randomBase36 (4 chars)
+//   [12..15] checksumBase36 (4 chars) derived from HMAC-SHA256(secret, message)
+// Message binds the key to the account name hash to discourage re-use across accounts.
+
 const LICENSE_PREFIX = 'MYS1';
 const LICENSE_APP_ID = 'myselen-pos';
 const TRIAL_DAYS = 14;
@@ -221,12 +231,112 @@ const hmacSha256B64Url = async (messageStr, secretStr) => {
   return base64UrlEncodeBytes(new Uint8Array(sig));
 };
 
-const timingSafeEqual = (a, b) => {
+function timingSafeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   if (a.length !== b.length) return false;
   let out = 0;
   for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return out === 0;
+}
+
+// ---- Short key helpers (v2) ----
+const SHORT_KEY_VERSION = '2';
+const SHORT_KEY_LEN = 16;
+const SHORT_KEY_RE = /^[A-Za-z0-9]{4}(-?[A-Za-z0-9]{4}){3}$/;
+const SHORT_EPOCH_MS = Date.UTC(2020, 0, 1); // 2020-01-01
+
+const normalizeShortKey = (k) => String(k || '')
+  .toUpperCase()
+  .replace(/[^A-Z0-9]/g, '')
+  .slice(0, SHORT_KEY_LEN);
+
+const formatShortKey = (k) => {
+  const s = normalizeShortKey(k);
+  return s.match(/.{1,4}/g)?.join('-') || s;
+};
+
+const base36Pad = (num, len) => {
+  const n = (num >>> 0);
+  return n.toString(36).toUpperCase().padStart(len, '0').slice(-len);
+};
+
+const parseBase36 = (str) => {
+  const n = parseInt(String(str || ''), 36);
+  return Number.isFinite(n) ? n : null;
+};
+
+const nowDays = () => Math.floor(Date.now() / (24 * 60 * 60 * 1000));
+const daysFromEpoch = (unixSec) => Math.floor((unixSec * 1000 - SHORT_EPOCH_MS) / (24 * 60 * 60 * 1000));
+const unixSecFromEpochDays = (d) => Math.floor((SHORT_EPOCH_MS + d * 24 * 60 * 60 * 1000) / 1000);
+
+const hmacSha256Bytes = async (messageStr, secretStr) => {
+  const keyData = new TextEncoder().encode(secretStr);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyData,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(messageStr));
+  return new Uint8Array(sig);
+};
+
+const shortKeyChecksum4 = async (messageStr, secretStr) => {
+  // 4 base36 chars (~21 bits): simple, phone-friendly, "good enough".
+  const b = await hmacSha256Bytes(messageStr, secretStr);
+  const n = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
+  const mod = 36 ** 4;
+  return base36Pad(n % mod, 4);
+};
+
+const verifyShortLicenseKey = async (licenseKey, accountName) => {
+  try {
+    const raw = String(licenseKey || '').trim();
+    if (!SHORT_KEY_RE.test(raw)) return { ok: false, reason: 'Invalid short key format' };
+
+    const k = normalizeShortKey(raw);
+    if (k.length !== SHORT_KEY_LEN) return { ok: false, reason: 'Invalid short key length' };
+    if (k[0] !== SHORT_KEY_VERSION) return { ok: false, reason: 'Unsupported short key version' };
+
+    const planCode = k[1];
+    if (!['M', 'A', 'L', 'T'].includes(planCode)) return { ok: false, reason: 'Invalid plan code' };
+
+    const expDaysStr = k.slice(2, 8); // 6 chars base36
+    const rndStr = k.slice(8, 12);
+    const sigStr = k.slice(12, 16);
+
+    const accountHash = await sha256Hex(normalizeAccountName(accountName));
+    const message = `v2|${LICENSE_APP_ID}|${planCode}|${expDaysStr}|${rndStr}|${accountHash}`;
+    const expectedSig = await shortKeyChecksum4(message, APP_LICENSE_SECRET);
+    if (!timingSafeEqual(expectedSig, sigStr)) return { ok: false, reason: 'Invalid key checksum' };
+
+    // expiry
+    let expiresAtSec = null;
+    let expired = false;
+    if (planCode !== 'L') {
+      const expDays = parseBase36(expDaysStr);
+      if (expDays === null) return { ok: false, reason: 'Invalid expiry encoding' };
+      expiresAtSec = unixSecFromEpochDays(expDays);
+      expired = nowDays() > expDays;
+    }
+
+    const plan = planCode === 'M' ? 'monthly' : planCode === 'A' ? 'annual' : planCode === 'L' ? 'lifetime' : 'trial';
+    const payload = {
+      v: 2,
+      app: LICENSE_APP_ID,
+      plan,
+      issued_at: null,
+      expires_at: expiresAtSec,
+      account_hash: accountHash,
+      features: ['edit', 'export'],
+      key_format: 'short'
+    };
+
+    return { ok: true, payload, expired };
+  } catch (e) {
+    return { ok: false, reason: 'Failed to validate short key' };
+  }
 };
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -251,7 +361,7 @@ const buildLicenseKeyFromPayload = async (payload) => {
   return `${LICENSE_PREFIX}.${payloadB64}.${sigB64}`;
 };
 
-const verifyLicenseKey = async (licenseKey, accountName) => {
+const verifyLongLicenseKey = async (licenseKey, accountName) => {
   try {
     const key = String(licenseKey || '').trim();
     const parts = key.split('.');
@@ -276,8 +386,21 @@ const verifyLicenseKey = async (licenseKey, accountName) => {
 
     return { ok: true, payload, expired };
   } catch (e) {
-    return { ok: false, reason: 'Failed to validate key' };
+    return { ok: false, reason: 'Failed to validate long key' };
   }
+};
+
+const verifyLicenseKey = async (licenseKey, accountName) => {
+  const key = String(licenseKey || '').trim();
+  // Auto-detect short key (XXXX-XXXX-XXXX-XXXX)
+  if (SHORT_KEY_RE.test(key) || normalizeShortKey(key).length === SHORT_KEY_LEN) {
+    const res = await verifyShortLicenseKey(key, accountName);
+    if (res.ok) return res;
+    // If it looked like a short key but failed, return the short failure reason.
+    if (SHORT_KEY_RE.test(key)) return res;
+  }
+  // Fallback to legacy long key format
+  return verifyLongLicenseKey(key, accountName);
 };
 
 const makeTrialLicenseKey = async (accountName) => {
@@ -741,7 +864,8 @@ export default function App() {
 
       // ---- Licensing ----
       const accountNameForLicense = accountName;
-      const providedKey = (registerLicenseKey || '').trim();
+      const providedKeyRaw = (registerLicenseKey || '').trim();
+      const providedKey = SHORT_KEY_RE.test(providedKeyRaw) ? formatShortKey(providedKeyRaw) : providedKeyRaw;
       if (providedKey) {
         const check = await verifyLicenseKey(providedKey, accountNameForLicense);
         if (!check.ok) {
@@ -758,22 +882,10 @@ export default function App() {
         }
         await storage.set(`${accountId}-license`, providedKey);
       } else {
-        const trialUsed = await storage.get('myselen-trial-used');
-        if (trialUsed) {
-          // Trial already used on this device
-          const inactivePayload = await makeLicensePayload({
-            accountName: accountNameForLicense,
-            plan: 'trial',
-            expiresAtSec: nowSec() - 60,
-            features: ['edit', 'export']
-          });
-          const inactiveKey = await buildLicenseKeyFromPayload(inactivePayload);
-          await storage.set(`${accountId}-license`, inactiveKey);
-        } else {
-          const trialKey = await makeTrialLicenseKey(accountNameForLicense);
-          await storage.set(`${accountId}-license`, trialKey);
-          await storage.set('myselen-trial-used', '1');
-        }
+        // Create a trial license for every new account (unlimited trials)
+        const trialKey = await makeTrialLicenseKey(accountNameForLicense);
+        await storage.set(`${accountId}-license`, trialKey);
+        console.log('Trial license created for new account');
       }
 
       console.log('Save complete!');
@@ -1905,10 +2017,10 @@ export default function App() {
                         'July', 'August', 'September', 'October', 'November', 'December'];
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Calendar</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Calendar</h1>
             <button
               onClick={() => setShowCalendar(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -2082,10 +2194,10 @@ export default function App() {
     const tx = viewingTransaction;
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-4xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Transaction Details</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Transaction Details</h1>
             <button
               onClick={() => setViewingTransaction(null)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -2237,10 +2349,10 @@ export default function App() {
   // EDIT TRANSACTION VIEW
   if (editingTransaction) {
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-4xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Edit Transaction</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Edit Transaction</h1>
             <button
               onClick={() => setEditingTransaction(null)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -2405,7 +2517,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-gray-900 bg-opacity-50 fixed inset-0 flex items-center justify-center p-4 z-50">
         <div className={`${cardBg} rounded-lg shadow-xl p-6 max-w-md w-full`}>
-          <div className="flex justify-between items-center mb-6">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
             <h2 className={`text-2xl font-bold ${titleColor}`}>Quick Sale Item</h2>
             <button onClick={() => setShowQuickItem(false)} className={`p-2 rounded ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}>
               <X size={24} className={textPrimary} />
@@ -2476,7 +2588,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-gray-900 bg-opacity-50 fixed inset-0 flex items-center justify-center p-4 z-50">
         <div className={`${cardBg} rounded-lg shadow-xl p-6 max-w-md w-full`}>
-          <div className="flex justify-between items-center mb-6">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
             <h2 className={`text-2xl font-bold ${darkMode ? 'text-green-400' : 'text-green-600'}`}>Cash Transaction</h2>
             <button onClick={() => setShowCashModal(false)} className={`p-2 rounded ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}>
               <X size={24} className={textPrimary} />
@@ -2579,9 +2691,9 @@ export default function App() {
   // LOGIN SCREEN
   if (!isLoggedIn && showLogin) {
     return (
-      <div className={`min-h-screen ${bgClass} flex items-center justify-center p-4`}>
+      <div className={`min-h-screen ${bgClass} flex items-center justify-center p-3 sm:p-4`}>
         <div className={`max-w-md w-full ${cardBg} rounded-lg shadow-xl p-8`}>
-          <h1 className={`text-4xl font-bold text-center mb-2 ${titleColor}`}>My Selen</h1>
+          <h1 className={`text-2xl sm:text-4xl font-bold text-center mb-2 ${titleColor}`}>My Selen</h1>
           <p className={`text-center ${textSecondary} mb-8`}>Business Management System</p>
           
           <div className="space-y-4">
@@ -2671,7 +2783,7 @@ export default function App() {
   // REGISTRATION SCREEN
   if (!isLoggedIn && showRegister) {
     return (
-      <div className={`min-h-screen ${bgClass} flex items-center justify-center p-4`}>
+      <div className={`min-h-screen ${bgClass} flex items-center justify-center p-3 sm:p-4`}>
         <div className={`max-w-md w-full ${cardBg} rounded-lg shadow-xl p-8`}>
           <h1 className={`text-3xl font-bold text-center mb-2 ${titleColor}`}>Create Account</h1>
           <p className={`text-center ${textSecondary} mb-6`}>Set up your business account</p>
@@ -2927,10 +3039,10 @@ export default function App() {
   // SETTINGS SCREEN
   if (showSettings) {
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-2xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Settings</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Settings</h1>
             <button
               onClick={() => setShowSettings(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -3018,7 +3130,8 @@ export default function App() {
                   />
                   <button
                     onClick={async () => {
-                      const k = (renewLicenseKey || '').trim();
+                      const kRaw = (renewLicenseKey || '').trim();
+                      const k = SHORT_KEY_RE.test(kRaw) ? formatShortKey(kRaw) : kRaw;
                       if (!k) {
                         alert('Please paste a licence key');
                         return;
@@ -3238,10 +3351,10 @@ export default function App() {
     ];
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Manage Items</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Manage Items</h1>
             <button
               onClick={() => setShowItemManager(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -3254,7 +3367,7 @@ export default function App() {
             {!editingItem && (
               <div className={`mb-6 p-4 rounded ${darkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
                 <h3 className={`font-semibold mb-3 ${textPrimary}`}>Add New Item</h3>
-                <div className="grid grid-cols-4 gap-2 mb-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-2">
                   <input
                     type="text"
                     placeholder="Item name"
@@ -3311,7 +3424,7 @@ export default function App() {
             {editingItem && (
               <div className={`mb-6 p-4 rounded ${darkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
                 <h3 className={`font-semibold mb-3 ${textPrimary}`}>Edit Item</h3>
-                <div className="grid grid-cols-4 gap-2 mb-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-2">
                   <input
                     type="text"
                     placeholder="Item name"
@@ -3431,10 +3544,10 @@ export default function App() {
     });
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>All Receipts</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>All Receipts</h1>
             <div className="flex gap-2">
               <button
                 onClick={showReceiptsCSV}
@@ -3494,10 +3607,10 @@ export default function App() {
     const invoices = transactions.filter(tx => tx.paymentMethod === 'credit').sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${darkMode ? 'text-orange-400' : 'text-orange-600'}`}>All Invoices</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${darkMode ? 'text-orange-400' : 'text-orange-600'}`}>All Invoices</h1>
             <div className="flex gap-2">
               <button
                 onClick={showInvoicesCSV}
@@ -3598,10 +3711,10 @@ export default function App() {
     const cashBalance = cashSales + cashIn - cashOut;
 
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Transactions</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Transactions</h1>
             <div className="flex gap-2">
               <button
                 onClick={showTransactionsCSV}
@@ -3902,10 +4015,10 @@ export default function App() {
   // SHOP MANAGER SCREEN
   if (showShopManager) {
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-4xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Shop Management</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Shop Management</h1>
             <button
               onClick={() => setShowShopManager(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -4137,10 +4250,10 @@ export default function App() {
     const totalBankBalance = totalCashSales + totalCashIn - totalCashOut + totalDebtPayments;
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Bank Account</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Bank Account</h1>
             <button
               onClick={() => setShowBank(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -4227,10 +4340,10 @@ export default function App() {
   // USER MANAGER SCREEN (Owner only)
   if (showUserManager && currentUser && currentUser.role === 'owner') {
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-4xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>User Management</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>User Management</h1>
             <button
               onClick={() => setShowUserManager(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -4373,9 +4486,9 @@ export default function App() {
     // Show loading if no shop selected yet
     if (!currentShop) {
       return (
-        <div className={`min-h-screen ${bgClass} flex items-center justify-center p-4`}>
+        <div className={`min-h-screen ${bgClass} flex items-center justify-center p-3 sm:p-4`}>
           <div className="max-w-md w-full text-center">
-            <h1 className={`text-4xl font-bold mb-4 ${titleColor}`}>My Selen</h1>
+            <h1 className={`text-2xl sm:text-4xl font-bold mb-4 ${titleColor}`}>My Selen</h1>
             <p className={`${textSecondary} mb-6`}>Loading your shops...</p>
           </div>
         </div>
@@ -4383,9 +4496,9 @@ export default function App() {
     }
 
     return (
-      <div className={`min-h-screen ${bgClass} flex items-center justify-center p-4`}>
-        <div className="max-w-2xl w-full">
-          <h1 className={`text-5xl font-bold text-center mb-2 ${titleColor}`}>My Selen</h1>
+      <div className={`min-h-screen ${bgClass} flex items-center justify-center p-3 sm:p-4`}>
+        <div className="max-w-md sm:max-w-2xl w-full">
+          <h1 className={`text-3xl sm:text-5xl font-bold text-center mb-2 ${titleColor}`}>My Selen</h1>
           <p className={`text-center ${textSecondary} mb-2`}>
             Current Shop: <span className={`font-semibold ${textPrimary}`}>{currentShop.name}</span>
           </p>
@@ -4396,10 +4509,10 @@ export default function App() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <button
               onClick={() => setShowPOS(true)}
-              className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105`}
+              className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all md:transform md:hover:scale-105`}
             >
               <div className="text-center">
-                <div className={`text-5xl mb-3 ${titleColor}`}>🏪</div>
+                <div className={`text-3xl sm:text-5xl mb-3 ${titleColor}`}>🏪</div>
                 <h2 className={`text-2xl font-bold ${textPrimary}`}>POS</h2>
                 <p className={`mt-1 text-sm ${textSecondary}`}>Point of Sale System</p>
               </div>
@@ -4407,10 +4520,10 @@ export default function App() {
             
             <button
               onClick={() => setShowDebtors(true)}
-              className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105`}
+              className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all md:transform md:hover:scale-105`}
             >
               <div className="text-center">
-                <div className={`text-5xl mb-3 ${titleColor}`}>📊</div>
+                <div className={`text-3xl sm:text-5xl mb-3 ${titleColor}`}>📊</div>
                 <h2 className={`text-2xl font-bold ${textPrimary}`}>Debtors</h2>
                 <p className={`mt-1 text-sm ${textSecondary}`}>Account Statements</p>
               </div>
@@ -4420,10 +4533,10 @@ export default function App() {
             {currentUser.role === 'owner' && (
               <button
                 onClick={() => setShowBank(true)}
-                className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105`}
+                className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all md:transform md:hover:scale-105`}
               >
                 <div className="text-center">
-                  <div className={`text-5xl mb-3 ${titleColor}`}>🏦</div>
+                  <div className={`text-3xl sm:text-5xl mb-3 ${titleColor}`}>🏦</div>
                   <h2 className={`text-2xl font-bold ${textPrimary}`}>Bank</h2>
                   <p className={`mt-1 text-sm ${textSecondary}`}>Bank Account Balance</p>
                 </div>
@@ -4434,10 +4547,10 @@ export default function App() {
             {currentUser.role === 'owner' && (
               <button
                 onClick={() => setShowShopManager(true)}
-                className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105`}
+                className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all md:transform md:hover:scale-105`}
               >
                 <div className="text-center">
-                  <div className={`text-5xl mb-3 ${titleColor}`}>🏬</div>
+                  <div className={`text-3xl sm:text-5xl mb-3 ${titleColor}`}>🏬</div>
                   <h2 className={`text-2xl font-bold ${textPrimary}`}>Shops</h2>
                   <p className={`mt-1 text-sm ${textSecondary}`}>Manage Multiple Shops</p>
                 </div>
@@ -4448,10 +4561,10 @@ export default function App() {
             {currentUser.role === 'owner' && (
               <button
                 onClick={() => setShowUserManager(true)}
-                className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105`}
+                className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all md:transform md:hover:scale-105`}
               >
                 <div className="text-center">
-                  <div className={`text-5xl mb-3 ${titleColor}`}>👥</div>
+                  <div className={`text-3xl sm:text-5xl mb-3 ${titleColor}`}>👥</div>
                   <h2 className={`text-2xl font-bold ${textPrimary}`}>Users</h2>
                   <p className={`mt-1 text-sm ${textSecondary}`}>Manage User Accounts</p>
                 </div>
@@ -4460,10 +4573,10 @@ export default function App() {
             
             <button
               onClick={() => setShowSettings(true)}
-              className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105 ${currentUser.role === 'user' ? 'md:col-span-2' : ''}`}
+              className={`${cardBg} p-8 rounded-lg shadow-xl hover:shadow-2xl transition-all md:transform md:hover:scale-105 ${currentUser.role === 'user' ? 'md:col-span-2' : ''}`}
             >
               <div className="text-center">
-                <div className={`text-5xl mb-3 ${titleColor}`}>⚙️</div>
+                <div className={`text-3xl sm:text-5xl mb-3 ${titleColor}`}>⚙️</div>
                 <h2 className={`text-2xl font-bold ${textPrimary}`}>Settings</h2>
                 <p className={`mt-1 text-sm ${textSecondary}`}>App Preferences</p>
               </div>
@@ -4751,10 +4864,10 @@ export default function App() {
     // Edit payment view - MUST come before viewingPayment check
     if (editingPayment) {
       return (
-        <div className={`min-h-screen ${bgClass} p-4`}>
+        <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
           <div className="max-w-4xl mx-auto">
-            <div className="flex justify-between items-center mb-6">
-              <h1 className={`text-4xl font-bold ${titleColor}`}>Edit Payment</h1>
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+              <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Edit Payment</h1>
               <button
                 onClick={() => {
                   setEditingPayment(null);
@@ -4829,10 +4942,10 @@ export default function App() {
       const pmt = viewingPayment;
       
       return (
-        <div className={`min-h-screen ${bgClass} p-4`}>
+        <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
           <div className="max-w-4xl mx-auto">
-            <div className="flex justify-between items-center mb-6">
-              <h1 className={`text-4xl font-bold ${titleColor}`}>Payment Details</h1>
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+              <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Payment Details</h1>
               <button
                 onClick={() => setViewingPayment(null)}
                 className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -5022,12 +5135,12 @@ export default function App() {
       const customer = customerData[selectedCustomer];
       
       return (
-        <div className={`min-h-screen ${bgClass} p-4`}>
+        <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
           {/* Payment Modal */}
           {showPaymentModal && (
             <div className="min-h-screen bg-gray-900 bg-opacity-50 fixed inset-0 flex items-center justify-center p-4 z-50">
               <div className={`${cardBg} rounded-lg shadow-xl p-6 max-w-md w-full`}>
-                <div className="flex justify-between items-center mb-6">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
                   <h2 className={`text-2xl font-bold ${titleColor}`}>Record Payment</h2>
                   <button onClick={() => {
                     setShowPaymentModal(false);
@@ -5114,8 +5227,8 @@ export default function App() {
           )}
 
           <div className="max-w-7xl mx-auto">
-            <div className="flex justify-between items-center mb-6">
-              <h1 className={`text-4xl font-bold ${titleColor}`}>{customer.name}</h1>
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+              <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>{customer.name}</h1>
               <div className="flex gap-2">
                 <button
                   onClick={() => setShowPaymentModal(true)}
@@ -5133,7 +5246,7 @@ export default function App() {
             </div>
 
             <div className={`${cardBg} rounded-lg shadow-xl p-6 mb-6`}>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <div className={textSecondary}>Total Amount</div>
                   <div className={`text-2xl font-bold ${textPrimary}`}>${customer.totalAmount.toFixed(2)}</div>
@@ -5274,10 +5387,10 @@ export default function App() {
     }
     
     return (
-      <div className={`min-h-screen ${bgClass} p-4`}>
+      <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
         <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
-            <h1 className={`text-4xl font-bold ${titleColor}`}>Debtors - Account Statements</h1>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+            <h1 className={`text-2xl sm:text-4xl font-bold ${titleColor}`}>Debtors - Account Statements</h1>
             <button
               onClick={() => setShowDebtors(false)}
               className={`px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow`}
@@ -5287,7 +5400,7 @@ export default function App() {
           </div>
 
           <div className={`${cardBg} rounded-lg shadow-xl p-6 mb-6`}>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <div className={textSecondary}>Total Customers</div>
                 <div className={`text-2xl font-bold ${textPrimary}`}>{customers.length}</div>
@@ -5414,11 +5527,11 @@ export default function App() {
   // MAIN POS SCREEN
   if (!showPOS) return null;
   return (
-    <div className={`min-h-screen ${bgClass} p-4`}>
+    <div className={`min-h-screen ${bgClass} p-3 sm:p-4 pb-24 sm:pb-4`}>
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
-          <h1 className={`text-4xl font-bold ${darkMode ? 'text-indigo-400' : 'text-indigo-600'}`}>POS</h1>
+          <h1 className={`text-2xl sm:text-4xl font-bold ${darkMode ? 'text-indigo-400' : 'text-indigo-600'}`}>POS</h1>
           <div className="flex gap-1.5 flex-wrap">
             <button
               onClick={() => setShowPOS(false)}
