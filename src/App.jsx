@@ -1581,12 +1581,12 @@ export default function App() {
   <table>
     <thead>
       <tr>
-        <th>Date</th>
-        <th>Time</th>
-        <th>Item</th>
-        <th>Qty</th>
-        <th>Cost</th>
-        <th>Running Balance</th>
+        <th>DATE</th>
+        <th>TIME</th>
+        <th>ITEM</th>
+        <th>QTY</th>
+        <th>COST</th>
+        <th>BAL</th>
       </tr>
     </thead>
     <tbody>
@@ -2030,22 +2030,46 @@ export default function App() {
           </div>
 
           <div className={`${cardBg} rounded-lg shadow-xl p-6`}>
-            <div className="flex justify-between items-center mb-4">
-              <button
-                onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1))}
-                className={`px-4 py-2 rounded ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-              >
-                ← Previous
-              </button>
-              <h3 className={`text-xl font-bold ${textPrimary}`}>
-                {monthNames[calendarMonth.getMonth()]} {calendarMonth.getFullYear()}
-              </h3>
-              <button
-                onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1))}
-                className={`px-4 py-2 rounded ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-              >
-                Next →
-              </button>
+            <div className="mb-4">
+              {/* Desktop */}
+              <div className="hidden sm:flex justify-between items-center">
+                <button
+                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1))}
+                  className={`px-4 py-2 rounded ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
+                >
+                  ← Previous
+                </button>
+                <h3 className={`text-xl font-bold ${textPrimary}`}>
+                  {monthNames[calendarMonth.getMonth()]} {calendarMonth.getFullYear()}
+                </h3>
+                <button
+                  onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1))}
+                  className={`px-4 py-2 rounded ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
+                >
+                  Next →
+                </button>
+              </div>
+
+              {/* Mobile */}
+              <div className="sm:hidden">
+                <h3 className={`text-xl font-bold ${textPrimary} text-center mb-3`}>
+                  {monthNames[calendarMonth.getMonth()]} {calendarMonth.getFullYear()}
+                </h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1))}
+                    className={`w-full min-h-[44px] px-4 py-2 rounded ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
+                  >
+                    ← Previous
+                  </button>
+                  <button
+                    onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1))}
+                    className={`w-full min-h-[44px] px-4 py-2 rounded ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
+                  >
+                    Next →
+                  </button>
+                </div>
+              </div>
             </div>
             
             <div className="grid grid-cols-7 gap-2">
@@ -2376,7 +2400,7 @@ export default function App() {
             </div>
             
             <div className="mb-4">
-              <label className={`block text-sm font-medium mb-1 ${textPrimary}`}>Customer Name</label>
+              <label className={`block text-sm font-medium mb-1 ${textPrimary}`}>CUS</label>
               <input
                 type="text"
                 value={editingTransaction.customerName || ''}
@@ -2470,7 +2494,7 @@ export default function App() {
                 </span>
               </div>
               
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <button
                   onClick={saveEditedTransaction}
                   disabled={isProcessing}
@@ -2982,7 +3006,7 @@ export default function App() {
           <div className="flex gap-2 justify-end">
             <button
               onClick={() => setShowNoFileModal(false)}
-              className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+              className="w-full sm:w-auto px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700"
             >
               OK
             </button>
@@ -3569,11 +3593,11 @@ export default function App() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className={`border-b-2 ${border}`}>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Receipt #</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Customer Name</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Item</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Quantity</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Total Cost</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>REC#</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>CUS</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>ITEM</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>QTY</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>PRIC</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3632,13 +3656,13 @@ export default function App() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className={`border-b-2 ${border}`}>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Invoice #</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Customer Name</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Item</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Qty</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Amount</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Total Cost</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Running Balance</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>INV#</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>CUS</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>ITEM</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>QTY</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>AMNT</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>COST</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>BAL</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3847,12 +3871,12 @@ export default function App() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className={`border-b-2 ${border}`}>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Date</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Time</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Item</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Qty</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Cost</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Running Balance</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>DATE</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>TIME</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>ITEM</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>QTY</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>COST</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>BAL</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4030,18 +4054,18 @@ export default function App() {
           {/* Create New Shop */}
           <div className={`${cardBg} rounded-lg shadow-xl p-6 mb-6`}>
             <h2 className={`text-2xl font-semibold mb-4 ${textPrimary}`}>Create New Shop</h2>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={newShopName}
                 onChange={(e) => setNewShopName(e.target.value)}
                 placeholder="Enter shop name"
-                className={`flex-1 px-3 py-2 border rounded ${inputBg} ${textPrimary}`}
+                className={`w-full sm:flex-1 px-3 py-2 border rounded ${inputBg} ${textPrimary}`}
                 onKeyPress={(e) => e.key === 'Enter' && createShop()}
               />
               <button
                 onClick={createShop}
-                className="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700"
+                className="w-full sm:w-auto px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700"
               >
                 Create Shop
               </button>
@@ -4104,7 +4128,7 @@ export default function App() {
                           setShowDeleteModal(true);
                         }}
                         disabled={shops.length === 1}
-                        className={`px-4 py-2 rounded ${
+                        className={`w-full sm:w-auto px-4 py-2 rounded ${
                           shops.length === 1
                             ? 'bg-gray-400 text-white cursor-not-allowed'
                             : 'bg-red-600 text-white hover:bg-red-700'
@@ -4267,7 +4291,7 @@ export default function App() {
             <h2 className={`text-2xl font-semibold mb-4 ${textPrimary}`}>Account Summary</h2>
             <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 p-4 rounded ${darkMode ? 'bg-gray-700' : 'bg-indigo-50'}`}>
               <div>
-                <div className={textSecondary}>Total Bank Balance</div>
+                <div className={textSecondary}>Balance</div>
                 <div className={`text-2xl font-bold ${darkMode ? 'text-emerald-400' : 'text-emerald-600'}`}>${totalBankBalance.toFixed(2)}</div>
               </div>
               <div>
@@ -4296,12 +4320,12 @@ export default function App() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className={`border-b-2 ${border}`}>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Date</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Time</th>
-                    <th className={`text-left py-2 px-2 ${textPrimary}`}>Detail</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Debit</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Credit</th>
-                    <th className={`text-right py-2 px-2 ${textPrimary}`}>Running Balance</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>DATE</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>TIME</th>
+                    <th className={`text-left py-2 px-2 ${textPrimary}`}>DET</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>DB</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>CR</th>
+                    <th className={`text-right py-2 px-2 ${textPrimary}`}>BAL</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4976,7 +5000,7 @@ export default function App() {
 
                   <div className="space-y-2 mb-6">
                     <div className={`flex justify-between text-sm ${textPrimary}`}>
-                      <span>Outstanding Balance:</span>
+                      <span>BAL Balance:</span>
                       <span className="font-semibold text-red-600">${pmt.debtBefore.toFixed(2)}</span>
                     </div>
                     <div className={`flex justify-between text-sm ${textPrimary}`}>
@@ -5246,34 +5270,34 @@ export default function App() {
             </div>
 
             <div className={`${cardBg} rounded-lg shadow-xl p-6 mb-6`}>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div>
-                  <div className={textSecondary}>Total Amount</div>
+                  <div className={textSecondary}>Total Debt</div>
                   <div className={`text-2xl font-bold ${textPrimary}`}>${customer.totalAmount.toFixed(2)}</div>
                 </div>
                 <div>
-                  <div className={textSecondary}>Amount Paid</div>
+                  <div className={textSecondary}>Debt Paid</div>
                   <div className={`text-2xl font-bold text-green-600`}>${customer.totalPaid.toFixed(2)}</div>
                 </div>
                 <div>
-                  <div className={textSecondary}>Outstanding</div>
+                  <div className={textSecondary}>Debt Balance</div>
                   <div className={`text-2xl font-bold text-red-600`}>${customer.totalOutstanding.toFixed(2)}</div>
                 </div>
               </div>
             </div>
 
             <div className={`${cardBg} rounded-lg shadow-xl p-6`}>
-              <h2 className={`text-2xl font-semibold mb-4 ${textPrimary}`}>Invoices</h2>
+              <h2 className={`text-2xl font-semibold mb-4 ${textPrimary}`}>INV</h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className={`border-b-2 ${border}`}>
-                      <th className={`text-left py-2 px-2 ${textPrimary}`}>Invoice #</th>
-                      <th className={`text-left py-2 px-2 ${textPrimary}`}>Item</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Qty</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Amount</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Total Cost</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Running Balance</th>
+                      <th className={`text-left py-2 px-2 ${textPrimary}`}>INV#</th>
+                      <th className={`text-left py-2 px-2 ${textPrimary}`}>ITEM</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>QTY</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>AMNT</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>COST</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>BAL</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5326,12 +5350,12 @@ export default function App() {
                 <table className="w-full">
                   <thead>
                     <tr className={`border-b-2 ${border}`}>
-                      <th className={`text-left py-2 px-2 ${textPrimary}`}>Receipt #</th>
-                      <th className={`text-left py-2 px-2 ${textPrimary}`}>Date</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Debt Before</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Amount Paid</th>
-                      <th className={`text-right py-2 px-2 ${textPrimary}`}>Debt After</th>
-                      <th className={`text-center py-2 px-2 ${textPrimary}`}>Status</th>
+                      <th className={`text-left py-2 px-2 ${textPrimary}`}>REC#</th>
+                      <th className={`text-left py-2 px-2 ${textPrimary}`}>DATE</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>BEFO</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>PAID</th>
+                      <th className={`text-right py-2 px-2 ${textPrimary}`}>BAL</th>
+                      <th className={`text-center py-2 px-2 ${textPrimary}`}>STAT</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5400,9 +5424,9 @@ export default function App() {
           </div>
 
           <div className={`${cardBg} rounded-lg shadow-xl p-6 mb-6`}>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
               <div>
-                <div className={textSecondary}>Total Customers</div>
+                <div className={textSecondary}>Total Debtors</div>
                 <div className={`text-2xl font-bold ${textPrimary}`}>{customers.length}</div>
               </div>
               <div>
@@ -5410,16 +5434,20 @@ export default function App() {
                 <div className={`text-2xl font-bold ${textPrimary}`}>${customers.reduce((sum, c) => sum + c.totalAmount, 0).toFixed(2)}</div>
               </div>
               <div>
-                <div className={textSecondary}>Total Outstanding</div>
+                <div className={textSecondary}>Total Debt Paid</div>
+                <div className={`text-2xl font-bold text-green-600`}>${customers.reduce((sum, c) => sum + c.totalPaid, 0).toFixed(2)}</div>
+              </div>
+              <div>
+                <div className={textSecondary}>Total Debt Unpaid</div>
                 <div className={`text-2xl font-bold text-red-600`}>${customers.reduce((sum, c) => sum + c.totalOutstanding, 0).toFixed(2)}</div>
               </div>
             </div>
           </div>
 
           <div className={`${cardBg} rounded-lg shadow-xl p-6`}>
-            <div className="flex justify-between items-center mb-4">
-              <h2 className={`text-2xl font-semibold ${textPrimary}`}>Customers</h2>
-              <div className="flex gap-2">
+            <div className="mb-4">
+              <h2 className={`text-2xl font-semibold ${textPrimary}`}>Debtors</h2>
+              <div className="flex gap-2 mt-3 flex-wrap">
                 <button
                   onClick={() => setDebtFilter('all')}
                   className={`px-3 py-1 rounded text-sm font-medium ${
@@ -5442,7 +5470,7 @@ export default function App() {
                         : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                   }`}
                 >
-                  Outstanding Debt
+                  Unpaid Debt
                 </button>
                 <button
                   onClick={() => setDebtFilter('paid')}
@@ -5466,31 +5494,31 @@ export default function App() {
                       onClick={() => handleSort('name')}
                       className={`text-left py-2 px-2 ${textPrimary} cursor-pointer hover:bg-opacity-50 ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
                     >
-                      Customer Name {sortField === 'name' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      CUS {sortField === 'name' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
                     <th 
                       onClick={() => handleSort('invoices')}
                       className={`text-right py-2 px-2 ${textPrimary} cursor-pointer hover:bg-opacity-50 ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
                     >
-                      Invoices {sortField === 'invoices' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      INV {sortField === 'invoices' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
                     <th 
                       onClick={() => handleSort('totalAmount')}
                       className={`text-right py-2 px-2 ${textPrimary} cursor-pointer hover:bg-opacity-50 ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
                     >
-                      Total Amount {sortField === 'totalAmount' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      AMNT {sortField === 'totalAmount' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
                     <th 
                       onClick={() => handleSort('totalPaid')}
                       className={`text-right py-2 px-2 ${textPrimary} cursor-pointer hover:bg-opacity-50 ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
                     >
-                      Paid {sortField === 'totalPaid' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      PAID {sortField === 'totalPaid' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
                     <th 
                       onClick={() => handleSort('outstanding')}
                       className={`text-right py-2 px-2 ${textPrimary} cursor-pointer hover:bg-opacity-50 ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
                     >
-                      Outstanding {sortField === 'outstanding' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      BAL {sortField === 'outstanding' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
                   </tr>
                 </thead>
@@ -5532,48 +5560,50 @@ export default function App() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
           <h1 className={`text-2xl sm:text-4xl font-bold ${darkMode ? 'text-indigo-400' : 'text-indigo-600'}`}>POS</h1>
-          <div className="flex gap-1.5 flex-wrap">
+          <div className="w-full sm:w-auto">
             <button
               onClick={() => setShowPOS(false)}
-              className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
+              className={`w-full px-4 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all text-sm font-medium`}
             >
-              ← Menu
+              ← Back to Menu
             </button>
-            <button
-              onClick={() => setShowReceiptsView(true)}
-              className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
-            >
-              <Receipt size={18} />
-              REC
-            </button>
-            <button
-              onClick={() => setShowInvoicesView(true)}
-              className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
-            >
-              <FileText size={18} />
-              INV
-            </button>
-            <button
-              onClick={() => setShowTransactions(true)}
-              className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
-            >
-              <List size={18} />
-              TRN
-            </button>
-            <button
-              onClick={() => setShowItemManager(true)}
-              className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
-            >
-              <Package size={18} />
-              ITEM
-            </button>
-            <button
-              onClick={() => setShowCalendar(true)}
-              className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
-            >
-              <Calendar size={18} />
-              CAL
-            </button>
+            <div className="flex gap-1.5 flex-wrap mt-2">
+              <button
+                onClick={() => setShowReceiptsView(true)}
+                className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
+              >
+                <Receipt size={18} />
+                REC
+              </button>
+              <button
+                onClick={() => setShowInvoicesView(true)}
+                className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
+              >
+                <FileText size={18} />
+                INV
+              </button>
+              <button
+                onClick={() => setShowTransactions(true)}
+                className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
+              >
+                <List size={18} />
+                TRN
+              </button>
+              <button
+                onClick={() => setShowItemManager(true)}
+                className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
+              >
+                <Package size={18} />
+                ITEM
+              </button>
+              <button
+                onClick={() => setShowCalendar(true)}
+                className={`px-3 py-2 ${btnBg} ${btnText} rounded-lg shadow transition-all flex items-center gap-1.5 text-sm font-medium`}
+              >
+                <Calendar size={18} />
+                CAL
+              </button>
+            </div>
           </div>
         </div>
 
